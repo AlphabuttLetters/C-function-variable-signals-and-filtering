@@ -1,0 +1,705 @@
+#define _CRT_SECURE_NO_WARNINGS
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+struct Obraz
+{
+    char nazwa[100];
+    char standard[3];
+    int szerokosc;
+    int wysokosc;
+    int glebia;
+    int** piksele;
+};
+
+int wczytajInt()
+{
+    int liczba;
+    int c;
+    while (1)
+    {
+        if (scanf("%d", &liczba) != 1)
+        {
+            while ((c = getchar()) != '\n' && c != EOF);
+            printf("Bledne dane. Podaj liczbe calkowita: ");
+        }
+        else
+        {
+            while ((c = getchar()) != '\n' && c != EOF);
+            return liczba;
+        }
+    }
+}
+
+float wczytajFloat()
+{
+    float liczba;
+    int c;
+    while (1)
+    {
+        if (scanf("%f", &liczba) != 1)
+        {
+            while ((c = getchar()) != '\n' && c != EOF);
+            printf("Bledne dane. Podaj liczbe: ");
+        }
+        else
+        {
+            while ((c = getchar()) != '\n' && c != EOF);
+            return liczba;
+        }
+    }
+}
+
+int** alokujTablice(int wysokosc, int szerokosc)
+{
+    int** tab = malloc(wysokosc * sizeof(int*));
+    if (tab == NULL)
+    {
+        return NULL;
+    }
+
+    for (int i = 0; i < wysokosc; i++)
+    {
+        tab[i] = malloc(szerokosc * sizeof(int));
+        if (tab[i] == NULL)
+        {
+            for (int j = 0; j < i; j++)
+            {
+                free(tab[j]);
+            }
+            free(tab);
+            return NULL;
+        }
+    }
+
+    return tab;
+}
+
+void zwolnijTablice(int** tab, int wysokosc)
+{
+    if (tab != NULL)
+    {
+        for (int i = 0; i < wysokosc; i++)
+        {
+            free(tab[i]);
+        }
+        free(tab);
+    }
+}
+
+void zwolnijObraz(struct Obraz* obraz)
+{
+    zwolnijTablice(obraz->piksele, obraz->wysokosc);
+    obraz->piksele = NULL;
+    obraz->szerokosc = 0;
+    obraz->wysokosc = 0;
+    obraz->glebia = 0;
+    obraz->nazwa[0] = '\0';
+    obraz->standard[0] = '\0';
+}
+
+int wczytajLiczbeZPliku(FILE* plik, int* wartosc)
+{
+    while (1)
+    {
+        int wynik = fscanf(plik, "%d", wartosc);
+        if (wynik == 1)
+        {
+            return 1;
+        }
+        if (wynik == EOF)
+        {
+            return 0;
+        }
+
+        int znak = fgetc(plik);
+        if (znak == '#')
+        {
+            while (znak != '\n' && znak != EOF)
+            {
+                znak = fgetc(plik);
+            }
+        }
+        else
+        {
+            return 0;
+        }
+    }
+}
+
+void wczytajObraz(struct Obraz* obraz)
+{
+    char nazwaPliku[100];
+    char standard[3];
+    int szer, wys, glebia;
+    int c;
+
+    printf("Podaj nazwe pliku do odczytu (z rozszerzeniem .pgm): ");
+    scanf("%99s", nazwaPliku);
+    while ((c = getchar()) != '\n' && c != EOF);
+
+    FILE* plik = fopen(nazwaPliku, "r");
+    if (plik == NULL)
+    {
+        printf("Nie udalo sie otworzyc pliku %s.\n", nazwaPliku);
+        return;
+    }
+
+    if (fscanf(plik, "%2s", standard) != 1 || strcmp(standard, "P2") != 0)
+    {
+        printf("Nieobslugiwany format pliku (wymagany P2).\n");
+        fclose(plik);
+        return;
+    }
+
+    if (!wczytajLiczbeZPliku(plik, &szer) ||
+        !wczytajLiczbeZPliku(plik, &wys) ||
+        !wczytajLiczbeZPliku(plik, &glebia))
+    {
+        printf("Blad odczytu naglowka pliku.\n");
+        fclose(plik);
+        return;
+    }
+
+    if (szer <= 0 || wys <= 0 || glebia <= 0)
+    {
+        printf("Niepoprawne wymiary lub glebia szarosci.\n");
+        fclose(plik);
+        return;
+    }
+
+    int** nowePiksele = alokujTablice(wys, szer);
+    if (nowePiksele == NULL)
+    {
+        printf("Blad alokacji pamieci.\n");
+        fclose(plik);
+        return;
+    }
+
+    for (int i = 0; i < wys; i++)
+    {
+        for (int j = 0; j < szer; j++)
+        {
+            if (!wczytajLiczbeZPliku(plik, &nowePiksele[i][j]))
+            {
+                printf("Blad odczytu pikseli pliku.\n");
+                zwolnijTablice(nowePiksele, wys);
+                fclose(plik);
+                return;
+            }
+        }
+    }
+
+    fclose(plik);
+
+    zwolnijObraz(obraz);
+    strcpy(obraz->nazwa, nazwaPliku);
+    strcpy(obraz->standard, standard);
+    obraz->szerokosc = szer;
+    obraz->wysokosc = wys;
+    obraz->glebia = glebia;
+    obraz->piksele = nowePiksele;
+
+    printf("Wczytano obraz %s (%dx%d, glebia %d).\n", obraz->nazwa, obraz->szerokosc, obraz->wysokosc, obraz->glebia);
+}
+
+void zapiszObraz(struct Obraz* obraz)
+{
+    char nazwaPliku[100];
+    int c;
+
+    if (obraz->piksele == NULL)
+    {
+        printf("Najpierw wczytaj obraz.\n");
+        return;
+    }
+
+    printf("Podaj nazwe pliku do zapisu (z rozszerzeniem .pgm): ");
+    scanf("%99s", nazwaPliku);
+    while ((c = getchar()) != '\n' && c != EOF);
+
+    FILE* plik = fopen(nazwaPliku, "w");
+    if (plik == NULL)
+    {
+        printf("Nie udalo sie otworzyc pliku %s do zapisu.\n", nazwaPliku);
+        return;
+    }
+
+    fprintf(plik, "%s\n", obraz->standard);
+    fprintf(plik, "%d %d\n", obraz->szerokosc, obraz->wysokosc);
+    fprintf(plik, "%d\n", obraz->glebia);
+
+    for (int i = 0; i < obraz->wysokosc; i++)
+    {
+        for (int j = 0; j < obraz->szerokosc; j++)
+        {
+            fprintf(plik, "%d ", obraz->piksele[i][j]);
+        }
+        fprintf(plik, "\n");
+    }
+
+    fclose(plik);
+    printf("Zapisano obraz do pliku %s.\n", nazwaPliku);
+}
+
+void obrocO90(struct Obraz* obraz)
+{
+    int nowaWys = obraz->szerokosc;
+    int nowaSzer = obraz->wysokosc;
+
+    int** nowePiksele = alokujTablice(nowaWys, nowaSzer);
+    if (nowePiksele == NULL)
+    {
+        printf("Blad alokacji pamieci.\n");
+        return;
+    }
+
+    for (int i = 0; i < obraz->wysokosc; i++)
+    {
+        for (int j = 0; j < obraz->szerokosc; j++)
+        {
+            nowePiksele[j][obraz->wysokosc - 1 - i] = obraz->piksele[i][j];
+        }
+    }
+
+    zwolnijTablice(obraz->piksele, obraz->wysokosc);
+    obraz->piksele = nowePiksele;
+    obraz->wysokosc = nowaWys;
+    obraz->szerokosc = nowaSzer;
+}
+
+void obrocObraz(struct Obraz* obraz)
+{
+    if (obraz->piksele == NULL)
+    {
+        printf("Najpierw wczytaj obraz.\n");
+        return;
+    }
+
+    printf("Wybierz kat obrotu:\n");
+    printf("1. 90 stopni\n");
+    printf("2. 180 stopni\n");
+    printf("3. 270 stopni\n");
+    printf("Wybor: ");
+    int wybor = wczytajInt();
+
+    if (wybor < 1 || wybor > 3)
+    {
+        printf("Niepoprawny wybor.\n");
+        return;
+    }
+
+    for (int k = 0; k < wybor; k++)
+    {
+        obrocO90(obraz);
+    }
+
+    printf("Obrocono obraz o %d stopni.\n", wybor * 90);
+}
+
+void negatyw(struct Obraz* obraz)
+{
+    if (obraz->piksele == NULL)
+    {
+        printf("Najpierw wczytaj obraz.\n");
+        return;
+    }
+
+    for (int i = 0; i < obraz->wysokosc; i++)
+    {
+        for (int j = 0; j < obraz->szerokosc; j++)
+        {
+            obraz->piksele[i][j] = obraz->glebia - obraz->piksele[i][j];
+        }
+    }
+
+    printf("Wykonano negatyw obrazu.\n");
+}
+
+void histogram(struct Obraz* obraz)
+{
+    char nazwaPliku[100];
+    int c;
+
+    if (obraz->piksele == NULL)
+    {
+        printf("Najpierw wczytaj obraz.\n");
+        return;
+    }
+
+    int* licznik = malloc((obraz->glebia + 1) * sizeof(int));
+    if (licznik == NULL)
+    {
+        printf("Blad alokacji pamieci.\n");
+        return;
+    }
+
+    for (int i = 0; i <= obraz->glebia; i++)
+    {
+        licznik[i] = 0;
+    }
+
+    for (int i = 0; i < obraz->wysokosc; i++)
+    {
+        for (int j = 0; j < obraz->szerokosc; j++)
+        {
+            int val = obraz->piksele[i][j];
+            if (val >= 0 && val <= obraz->glebia)
+            {
+                licznik[val]++;
+            }
+        }
+    }
+
+    printf("Podaj nazwe pliku CSV do zapisu histogramu (np. hist.csv): ");
+    scanf("%99s", nazwaPliku);
+    while ((c = getchar()) != '\n' && c != EOF);
+
+    FILE* plik = fopen(nazwaPliku, "w");
+    if (plik == NULL)
+    {
+        printf("Nie udalo sie otworzyc pliku %s.\n", nazwaPliku);
+        free(licznik);
+        return;
+    }
+
+    fprintf(plik, "Odcien;Liczba\n");
+    for (int i = 0; i <= obraz->glebia; i++)
+    {
+        fprintf(plik, "%d;%d\n", i, licznik[i]);
+    }
+
+    fclose(plik);
+    free(licznik);
+    printf("Zapisano histogram do pliku %s.\n", nazwaPliku);
+}
+
+void statystykiObrazu(struct Obraz* obraz)
+{
+    if (obraz->piksele == NULL)
+    {
+        printf("Najpierw wczytaj obraz.\n");
+        return;
+    }
+
+    int min = obraz->piksele[0][0];
+    int max = obraz->piksele[0][0];
+    double suma = 0;
+
+    for (int i = 0; i < obraz->wysokosc; i++)
+    {
+        for (int j = 0; j < obraz->szerokosc; j++)
+        {
+            int val = obraz->piksele[i][j];
+            if (val < min)
+            {
+                min = val;
+            }
+            if (val > max)
+            {
+                max = val;
+            }
+            suma += val;
+        }
+    }
+
+    double srednia = suma / (obraz->wysokosc * obraz->szerokosc);
+    printf("Minimalna wartosc piksela: %d\n", min);
+    printf("Maksymalna wartosc piksela: %d\n", max);
+    printf("Srednia wartosc piksela: %.2f\n", srednia);
+}
+
+void odbicieObrazu(struct Obraz* obraz)
+{
+    if (obraz->piksele == NULL)
+    {
+        printf("Najpierw wczytaj obraz.\n");
+        return;
+    }
+
+    printf("Wybierz kierunek odbicia:\n");
+    printf("1. Wzgledem osi pionowej (lewo-prawo)\n");
+    printf("2. Wzgledem osi poziomej (gora-dol)\n");
+    printf("Wybor: ");
+    int wybor = wczytajInt();
+
+    if (wybor == 1)
+    {
+        for (int i = 0; i < obraz->wysokosc; i++)
+        {
+            for (int j = 0; j < obraz->szerokosc / 2; j++)
+            {
+                int tmp = obraz->piksele[i][j];
+                obraz->piksele[i][j] = obraz->piksele[i][obraz->szerokosc - 1 - j];
+                obraz->piksele[i][obraz->szerokosc - 1 - j] = tmp;
+            }
+        }
+        printf("Wykonano odbicie wzgledem osi pionowej.\n");
+    }
+    else if (wybor == 2)
+    {
+        for (int i = 0; i < obraz->wysokosc / 2; i++)
+        {
+            for (int j = 0; j < obraz->szerokosc; j++)
+            {
+                int tmp = obraz->piksele[i][j];
+                obraz->piksele[i][j] = obraz->piksele[obraz->wysokosc - 1 - i][j];
+                obraz->piksele[obraz->wysokosc - 1 - i][j] = tmp;
+            }
+        }
+        printf("Wykonano odbicie wzgledem osi poziomej.\n");
+    }
+    else
+    {
+        printf("Niepoprawny wybor.\n");
+    }
+}
+
+void szumPieprzISol(struct Obraz* obraz)
+{
+    if (obraz->piksele == NULL)
+    {
+        printf("Najpierw wczytaj obraz.\n");
+        return;
+    }
+
+    float prawdopodobienstwo;
+    printf("Podaj prawdopodobienstwo zaszumienia (od 0.0 do 1.0): ");
+    prawdopodobienstwo = wczytajFloat();
+
+    while (prawdopodobienstwo < 0.0f || prawdopodobienstwo > 1.0f)
+    {
+        printf("Wartosc musi byc z przedzialu 0.0 - 1.0. Podaj ponownie: ");
+        prawdopodobienstwo = wczytajFloat();
+    }
+
+    for (int i = 0; i < obraz->wysokosc; i++)
+    {
+        for (int j = 0; j < obraz->szerokosc; j++)
+        {
+            float los = (float)rand() / RAND_MAX;
+            if (los < prawdopodobienstwo)
+            {
+                if (rand() % 2 == 0)
+                {
+                    obraz->piksele[i][j] = 0;
+                }
+                else
+                {
+                    obraz->piksele[i][j] = obraz->glebia;
+                }
+            }
+        }
+    }
+
+    printf("Dodano szum pieprz i sol.\n");
+}
+
+void sortujOkno(int tab[], int n)
+{
+    for (int i = 0; i < n - 1; i++)
+    {
+        for (int j = 0; j < n - 1 - i; j++)
+        {
+            if (tab[j] > tab[j + 1])
+            {
+                int tmp = tab[j];
+                tab[j] = tab[j + 1];
+                tab[j + 1] = tmp;
+            }
+        }
+    }
+}
+
+void filtrMedianowy(struct Obraz* obraz)
+{
+    if (obraz->piksele == NULL)
+    {
+        printf("Najpierw wczytaj obraz.\n");
+        return;
+    }
+
+    int** nowePiksele = alokujTablice(obraz->wysokosc, obraz->szerokosc);
+    if (nowePiksele == NULL)
+    {
+        printf("Blad alokacji pamieci.\n");
+        return;
+    }
+
+    for (int i = 0; i < obraz->wysokosc; i++)
+    {
+        for (int j = 0; j < obraz->szerokosc; j++)
+        {
+            nowePiksele[i][j] = obraz->piksele[i][j];
+        }
+    }
+
+    int okno[9];
+    for (int i = 1; i < obraz->wysokosc - 1; i++)
+    {
+        for (int j = 1; j < obraz->szerokosc - 1; j++)
+        {
+            int k = 0;
+            for (int di = -1; di <= 1; di++)
+            {
+                for (int dj = -1; dj <= 1; dj++)
+                {
+                    okno[k] = obraz->piksele[i + di][j + dj];
+                    k++;
+                }
+            }
+            sortujOkno(okno, 9);
+            nowePiksele[i][j] = okno[4];
+        }
+    }
+
+    zwolnijTablice(obraz->piksele, obraz->wysokosc);
+    obraz->piksele = nowePiksele;
+    printf("Zastosowano filtr medianowy 3x3.\n");
+}
+
+void filtrGaussa(struct Obraz* obraz)
+{
+    if (obraz->piksele == NULL)
+    {
+        printf("Najpierw wczytaj obraz.\n");
+        return;
+    }
+
+    int** nowePiksele = alokujTablice(obraz->wysokosc, obraz->szerokosc);
+    if (nowePiksele == NULL)
+    {
+        printf("Blad alokacji pamieci.\n");
+        return;
+    }
+
+    for (int i = 0; i < obraz->wysokosc; i++)
+    {
+        for (int j = 0; j < obraz->szerokosc; j++)
+        {
+            nowePiksele[i][j] = obraz->piksele[i][j];
+        }
+    }
+
+    int maska[3][3] = {
+        {1, 2, 1},
+        {2, 4, 2},
+        {1, 2, 1}
+    };
+
+    for (int i = 1; i < obraz->wysokosc - 1; i++)
+    {
+        for (int j = 1; j < obraz->szerokosc - 1; j++)
+        {
+            int suma = 0;
+            for (int di = -1; di <= 1; di++)
+            {
+                for (int dj = -1; dj <= 1; dj++)
+                {
+                    suma += obraz->piksele[i + di][j + dj] * maska[di + 1][dj + 1];
+                }
+            }
+            int wynik = (suma + 8) / 16;
+            if (wynik < 0)
+            {
+                wynik = 0;
+            }
+            if (wynik > obraz->glebia)
+            {
+                wynik = obraz->glebia;
+            }
+            nowePiksele[i][j] = wynik;
+        }
+    }
+
+    zwolnijTablice(obraz->piksele, obraz->wysokosc);
+    obraz->piksele = nowePiksele;
+    printf("Zastosowano filtr Gaussa 3x3.\n");
+}
+
+int main()
+{
+    srand((unsigned int)time(NULL));
+
+    struct Obraz obraz;
+    obraz.nazwa[0] = '\0';
+    obraz.standard[0] = '\0';
+    obraz.szerokosc = 0;
+    obraz.wysokosc = 0;
+    obraz.glebia = 0;
+    obraz.piksele = NULL;
+
+    int wybor = -1;
+
+    while (wybor != 0)
+    {
+        printf("\n--- MENU ---\n");
+        if (obraz.piksele != NULL)
+        {
+            printf("Aktualny obraz: %s (%dx%d)\n", obraz.nazwa, obraz.szerokosc, obraz.wysokosc);
+        }
+        else
+        {
+            printf("Aktualny obraz: brak\n");
+        }
+        printf("1. Wczytaj obraz (.pgm)\n");
+        printf("2. Zapisz obraz (.pgm)\n");
+        printf("3. Obrot obrazu (90/180/270)\n");
+        printf("4. Negatyw\n");
+        printf("5. Histogram (zapis do .csv)\n");
+        printf("6. Statystyki (min, max, srednia)\n");
+        printf("7. Odbicie lustrzane\n");
+        printf("8. Szum pieprz i sol\n");
+        printf("9. Filtr medianowy 3x3\n");
+        printf("10. Filtr Gaussa 3x3\n");
+        printf("0. Wyjscie\n");
+        printf("Wybierz opcje: ");
+
+        wybor = wczytajInt();
+
+        switch (wybor)
+        {
+        case 1:
+            wczytajObraz(&obraz);
+            break;
+        case 2:
+            zapiszObraz(&obraz);
+            break;
+        case 3:
+            obrocObraz(&obraz);
+            break;
+        case 4:
+            negatyw(&obraz);
+            break;
+        case 5:
+            histogram(&obraz);
+            break;
+        case 6:
+            statystykiObrazu(&obraz);
+            break;
+        case 7:
+            odbicieObrazu(&obraz);
+            break;
+        case 8:
+            szumPieprzISol(&obraz);
+            break;
+        case 9:
+            filtrMedianowy(&obraz);
+            break;
+        case 10:
+            filtrGaussa(&obraz);
+            break;
+        case 0:
+            zwolnijObraz(&obraz);
+            printf("Koniec programu.\n");
+            break;
+        default:
+            printf("Nie ma takiej opcji.\n");
+            break;
+        }
+    }
+
+    return 0;
+}
