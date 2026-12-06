@@ -1,0 +1,409 @@
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef struct
+{
+    char nazwa[100];
+    int szerokosc;
+    int wysokosc;
+    int glebia;
+    int* piksele;
+} Obraz;
+
+void wyczyscBufor(void)
+{
+    int c;
+    while ((c = getchar()) != '\n' && c != EOF);
+}
+
+int czytajInt(const char* pytanie)
+{
+    int liczba;
+    int wynik;
+
+    printf("%s", pytanie);
+    while ((wynik = scanf("%d", &liczba)) != 1)
+    {
+        if (wynik == EOF)
+            return 0;
+
+        wyczyscBufor();
+        printf("Podaj poprawna liczbe: ");
+    }
+    wyczyscBufor();
+    return liczba;
+}
+
+int czytajZPliku(FILE* plik, int* wartosc)
+{
+    while (1)
+    {
+        if (fscanf(plik, "%d", wartosc) == 1)
+            return 1;
+
+        int znak = fgetc(plik);
+        if (znak == '#')
+        {
+            while ((znak = fgetc(plik)) != '\n' && znak != EOF);
+        }
+        else
+        {
+            return 0;
+        }
+    }
+}
+
+int wczytajObraz(Obraz* obraz)
+{
+    char format[4];
+
+    printf("Nazwa pliku PGM: ");
+    if (scanf("%99s", obraz->nazwa) != 1)
+        return 0;
+    wyczyscBufor();
+
+    FILE* plik = fopen(obraz->nazwa, "r");
+    if (plik == NULL)
+    {
+        printf("Nie udalo sie otworzyc pliku.\n");
+        return 0;
+    }
+
+    if (fscanf(plik, "%3s", format) != 1 ||
+        format[0] != 'P' || format[1] != '2' || format[2] != '\0' ||
+        !czytajZPliku(plik, &obraz->szerokosc) ||
+        !czytajZPliku(plik, &obraz->wysokosc) ||
+        !czytajZPliku(plik, &obraz->glebia) ||
+        obraz->szerokosc <= 0 || obraz->wysokosc <= 0 ||
+        obraz->glebia <= 0 || obraz->glebia > 65535)
+    {
+        printf("Niepoprawny plik PGM. Wymagany format P2.\n");
+        fclose(plik);
+        return 0;
+    }
+
+    int ilePikseli = obraz->szerokosc * obraz->wysokosc;
+    obraz->piksele = malloc(ilePikseli * sizeof(int));
+    if (obraz->piksele == NULL)
+    {
+        printf("Blad alokacji pamieci.\n");
+        fclose(plik);
+        return 0;
+    }
+
+    for (int i = 0; i < ilePikseli; i++)
+    {
+        if (!czytajZPliku(plik, &obraz->piksele[i]) ||
+            obraz->piksele[i] < 0 || obraz->piksele[i] > obraz->glebia)
+        {
+            printf("Brakuje pikseli albo maja niepoprawne wartosci.\n");
+            free(obraz->piksele);
+            obraz->piksele = NULL;
+            fclose(plik);
+            return 0;
+        }
+    }
+
+    fclose(plik);
+    return 1;
+}
+
+int dodajDoBazy(Obraz** baza, int* liczba, int* aktywny, Obraz obraz)
+{
+    Obraz* temp = realloc(*baza, (*liczba + 1) * sizeof(Obraz));
+    if (temp == NULL)
+    {
+        printf("Nie udalo sie powiekszyc bazy.\n");
+        return 0;
+    }
+
+    *baza = temp;
+    (*baza)[*liczba] = obraz;
+    *aktywny = *liczba;
+    (*liczba)++;
+    return 1;
+}
+
+void dodajObraz(Obraz** baza, int* liczba, int* aktywny)
+{
+    Obraz obraz;
+    obraz.piksele = NULL;
+
+    if (!wczytajObraz(&obraz))
+        return;
+
+    if (dodajDoBazy(baza, liczba, aktywny, obraz))
+        printf("Dodano obraz i wybrano go jako aktywny.\n");
+    else
+        free(obraz.piksele);
+}
+
+void wyswietlObrazy(Obraz* baza, int liczba, int aktywny)
+{
+    if (liczba == 0)
+    {
+        printf("Baza obrazow jest pusta.\n");
+        return;
+    }
+
+    for (int i = 0; i < liczba; i++)
+    {
+        printf("%d. %s (%dx%d)", i + 1, baza[i].nazwa,
+            baza[i].szerokosc, baza[i].wysokosc);
+        if (i == aktywny)
+            printf(" [aktywny]");
+        printf("\n");
+    }
+}
+
+int wybierzObraz(Obraz* baza, int liczba)
+{
+    if (liczba == 0)
+    {
+        printf("Baza obrazow jest pusta.\n");
+        return -1;
+    }
+
+    wyswietlObrazy(baza, liczba, -1);
+
+    int wybor = czytajInt("Numer obrazu: ");
+    if (wybor < 1 || wybor > liczba)
+    {
+        printf("Niepoprawny numer obrazu.\n");
+        return -1;
+    }
+
+    return wybor - 1;
+}
+
+void utworzNegatyw(Obraz** baza, int* liczba, int* aktywny)
+{
+    if (*aktywny == -1)
+    {
+        printf("Najpierw wybierz obraz.\n");
+        return;
+    }
+
+    Obraz zrodlo = (*baza)[*aktywny];
+    Obraz negatyw;
+    negatyw.szerokosc = zrodlo.szerokosc;
+    negatyw.wysokosc = zrodlo.wysokosc;
+    negatyw.glebia = zrodlo.glebia;
+
+    printf("Nazwa negatywu w bazie: ");
+    if (scanf("%99s", negatyw.nazwa) != 1)
+        return;
+    wyczyscBufor();
+
+    int ilePikseli = negatyw.szerokosc * negatyw.wysokosc;
+    negatyw.piksele = malloc(ilePikseli * sizeof(int));
+    if (negatyw.piksele == NULL)
+    {
+        printf("Blad alokacji pamieci.\n");
+        return;
+    }
+
+    for (int i = 0; i < ilePikseli; i++)
+        negatyw.piksele[i] = negatyw.glebia - zrodlo.piksele[i];
+
+    if (dodajDoBazy(baza, liczba, aktywny, negatyw))
+        printf("Utworzono negatyw i dodano go jako aktywny obraz.\n");
+    else
+        free(negatyw.piksele);
+}
+
+void zapiszObraz(Obraz* obraz)
+{
+    char nazwa[100];
+
+    printf("Nazwa pliku do zapisu: ");
+    if (scanf("%99s", nazwa) != 1)
+        return;
+    wyczyscBufor();
+
+    FILE* plik = fopen(nazwa, "w");
+    if (plik == NULL)
+    {
+        printf("Nie udalo sie utworzyc pliku.\n");
+        return;
+    }
+
+    fprintf(plik, "P2\n%d %d\n%d\n",
+        obraz->szerokosc, obraz->wysokosc, obraz->glebia);
+
+    int ilePikseli = obraz->szerokosc * obraz->wysokosc;
+    for (int i = 0; i < ilePikseli; i++)
+    {
+        fprintf(plik, "%d ", obraz->piksele[i]);
+        if ((i + 1) % obraz->szerokosc == 0)
+            fprintf(plik, "\n");
+    }
+
+    fclose(plik);
+    printf("Zapisano obraz do pliku %s.\n", nazwa);
+}
+
+void zapiszRaportCSV(Obraz* obraz)
+{
+    char nazwa[100];
+
+    printf("Nazwa pliku CSV: ");
+    if (scanf("%99s", nazwa) != 1)
+        return;
+    wyczyscBufor();
+
+    int* histogram = calloc(obraz->glebia + 1, sizeof(int));
+    if (histogram == NULL)
+    {
+        printf("Blad alokacji pamieci.\n");
+        return;
+    }
+
+    FILE* plik = fopen(nazwa, "w");
+    if (plik == NULL)
+    {
+        printf("Nie udalo sie utworzyc pliku CSV.\n");
+        free(histogram);
+        return;
+    }
+
+    int ilePikseli = obraz->szerokosc * obraz->wysokosc;
+    int min = obraz->piksele[0];
+    int max = obraz->piksele[0];
+    double suma = 0;
+
+    for (int i = 0; i < ilePikseli; i++)
+    {
+        int p = obraz->piksele[i];
+        histogram[p]++;
+        suma += p;
+        if (p < min) min = p;
+        if (p > max) max = p;
+    }
+
+    fprintf(plik, "Odcien");
+    for (int i = 0; i <= obraz->glebia; i++)
+        fprintf(plik, ";%d", i);
+
+    fprintf(plik, "\nLiczba");
+    for (int i = 0; i <= obraz->glebia; i++)
+        fprintf(plik, ";%d", histogram[i]);
+
+    fprintf(plik, "\n\nMinimum;%d\n", min);
+    fprintf(plik, "Maksimum;%d\n", max);
+    fprintf(plik, "Srednia;%.2f\n", suma / ilePikseli);
+
+    fclose(plik);
+    free(histogram);
+    printf("Zapisano histogram i statystyki do %s.\n", nazwa);
+}
+
+void usunObraz(Obraz** baza, int* liczba, int* aktywny)
+{
+    int indeks = wybierzObraz(*baza, *liczba);
+    if (indeks == -1)
+        return;
+
+    int ostatni = *liczba - 1;
+    free((*baza)[indeks].piksele);
+
+    if (indeks != ostatni)
+        (*baza)[indeks] = (*baza)[ostatni];
+
+    (*liczba)--;
+
+    if (*liczba == 0)
+    {
+        free(*baza);
+        *baza = NULL;
+        *aktywny = -1;
+    }
+    else
+    {
+        Obraz* temp = realloc(*baza, (*liczba) * sizeof(Obraz));
+        if (temp != NULL)
+            *baza = temp;
+
+        if (*aktywny == indeks)
+            *aktywny = -1;
+        else if (*aktywny == ostatni)
+            *aktywny = indeks;
+    }
+
+    printf("Usunieto obraz.\n");
+}
+
+int main(void)
+{
+    Obraz* baza = NULL;
+    int liczba = 0;
+    int aktywny = -1;
+    int dziala = 1;
+
+    while (dziala)
+    {
+        printf("\n--- MENU ---\n");
+        if (aktywny != -1)
+            printf("Aktywny obraz: %s\n", baza[aktywny].nazwa);
+        else
+            printf("Aktywny obraz: brak\n");
+
+        printf("1. Dodaj obraz PGM\n");
+        printf("2. Wyswietl liste obrazow\n");
+        printf("3. Wybierz aktywny obraz\n");
+        printf("4. Utworz negatyw aktywnego obrazu\n");
+        printf("5. Zapisz aktywny obraz do PGM\n");
+        printf("6. Zapisz histogram i statystyki do CSV\n");
+        printf("7. Usun obraz\n");
+        printf("0. Wyjscie\n");
+
+        int wybor = czytajInt("Wybor: ");
+
+        switch (wybor)
+        {
+        case 1:
+            dodajObraz(&baza, &liczba, &aktywny);
+            break;
+        case 2:
+            wyswietlObrazy(baza, liczba, aktywny);
+            break;
+        case 3:
+        {
+            int indeks = wybierzObraz(baza, liczba);
+            if (indeks != -1)
+                aktywny = indeks;
+            break;
+        }
+        case 4:
+            utworzNegatyw(&baza, &liczba, &aktywny);
+            break;
+        case 5:
+            if (aktywny == -1)
+                printf("Najpierw wybierz obraz.\n");
+            else
+                zapiszObraz(&baza[aktywny]);
+            break;
+        case 6:
+            if (aktywny == -1)
+                printf("Najpierw wybierz obraz.\n");
+            else
+                zapiszRaportCSV(&baza[aktywny]);
+            break;
+        case 7:
+            usunObraz(&baza, &liczba, &aktywny);
+            break;
+        case 0:
+            dziala = 0;
+            break;
+        default:
+            printf("Nie ma takiej opcji.\n");
+            break;
+        }
+    }
+
+    for (int i = 0; i < liczba; i++)
+        free(baza[i].piksele);
+    free(baza);
+
+    return 0;
+}
